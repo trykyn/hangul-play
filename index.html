@@ -369,6 +369,18 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .sheet .note{color:var(--soft);font-size:15px}
 .sheet table{border-collapse:collapse;width:100%;font-size:16px}
 .sheet td{padding:4px 6px;border-bottom:1px solid #F1E8DA}
+/* 🎙 엄마 목소리 */
+.vsheet{width:min(96vw,820px)}
+.vsheet .seg button small{color:var(--soft)}
+.vgrid{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.vgrid button{min-width:50px;height:46px;padding:0 10px;border-radius:12px;background:#F4ECE0;font-family:var(--font);font-size:22px;color:var(--ink)}
+.vgrid button.rec{background:var(--t3);box-shadow:inset 0 0 0 2px var(--t)}
+.vgrid button.cur{outline:3px solid var(--dav2);outline-offset:1px}
+.vpanel{position:sticky;bottom:-26px;margin:0 -30px -26px;padding:10px 30px 14px;background:#fff;border-top:1px solid #F1E8DA;display:flex;flex-wrap:wrap;align-items:center;gap:8px;z-index:1}
+.vpanel .vcur{font-family:var(--font);font-weight:400;font-size:42px;min-width:2.2em;text-align:center}
+.vpanel .recb{background:#FFE0DE;color:#C62828;font-weight:600}
+.vpanel .recb.on{background:#EF5350;color:#fff;animation:pulse 1s infinite}
+.vstat{flex-basis:100%;font-size:15px;color:var(--soft);min-height:1.4em}
 .sheet ul{margin:4px 0;padding-left:20px}
 </style>
 </head>
@@ -553,7 +565,9 @@ function pickVoice() {
 }
 if (synth) { pickVoice(); synth.onvoiceschanged = pickVoice; }
 let sayTok = 0;
-function speak1(t) {
+// 엄마가 녹음한 것이 있으면 엄마 목소리, 없으면 기계 음성
+function speak1(t) { const c = VOICE.get(vkey(t)); return c ? playClip(c) : speakTTS(t); }
+function speakTTS(t) {
   return new Promise(res => {
     if (!synth) return res();
     const u = new SpeechSynthesisUtterance(t);
@@ -566,13 +580,83 @@ function speak1(t) {
 // say('그', 300, '기차') : 글자는 말하고, 숫자는 그만큼 쉬기
 async function say(...parts) {
   const tok = ++sayTok;
+  stopClip();
   if (synth && (synth.speaking || synth.pending)) { synth.cancel(); await sleep(60); }
   for (const p of parts) {
     if (tok !== sayTok) return;
     if (typeof p === 'number') await sleep(p); else await speak1(p);
   }
 }
-function hush() { sayTok++; if (synth) synth.cancel(); }
+function hush() { sayTok++; stopClip(); if (synth) synth.cancel(); }
+
+/* ───────── 🎙 엄마 목소리: 녹음한 글자·낱말은 기계 음성 대신 엄마 목소리로 ─────────
+   이 아이패드 안(IndexedDB)에 저장. 앞뒤 조용한 부분은 잘라 내고 크기를 고르게 맞춤.
+   열쇠는 문장부호·띄어쓰기를 정리한 글 ('미션 완료!' = '미션 완료') */
+const VOICE = new Map();   // 글 → { pcm: Float32Array, sr }
+const vkey = t => String(t).replace(/[.,!?~…]/g, '').replace(/\s+/g, ' ').trim();
+const VDB = {
+  db: null,
+  open() {
+    return this.db || (this.db = new Promise((res, rej) => {
+      const r = indexedDB.open('hangul-play-voice', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('clips');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    }));
+  },
+  async run(mode, f) {
+    const db = await this.open();
+    return new Promise((res, rej) => { const tx = db.transaction('clips', mode); f(tx.objectStore('clips')); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+  },
+  put(k, v) { return this.run('readwrite', s => s.put(v, k)); },
+  del(k) { return this.run('readwrite', s => s.delete(k)); },
+  loadAll() { return this.run('readonly', s => { const r = s.openCursor(); r.onsuccess = () => { const c = r.result; if (c) { VOICE.set(c.key, c.value); c.continue(); } }; }); },
+};
+try { VDB.loadAll().catch(e => console.warn('voice', e)); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+let curClip = null;
+function stopClip() { const s = curClip; curClip = null; if (s) { try { s.stop(); } catch (e) {} s.done(); } }
+function playClip(c) {
+  return new Promise(res => {
+    const a = ac(); if (!a) return res();
+    stopClip();
+    const b = a.createBuffer(1, c.pcm.length, c.sr); b.getChannelData(0).set(c.pcm);
+    const s = a.createBufferSource(); s.buffer = b; s.connect(a.destination);
+    let fin = false; s.done = () => { if (!fin) { fin = true; res(); } };
+    s.onended = () => { if (curClip === s) curClip = null; s.done(); };
+    curClip = s; s.start();
+    setTimeout(s.done, c.pcm.length / c.sr * 1000 + 400);   // 소리가 막혀도 다음으로
+  });
+}
+// 녹음 → 24kHz 한 줄로 줄이고, 앞뒤 조용한 곳 자르고, 크기 맞추기 (거의 안 들리면 null)
+async function clipFromBlob(blob) {
+  const a = ac(), ab = await blob.arrayBuffer();
+  const buf = await new Promise((res, rej) => a.decodeAudioData(ab, res, rej));
+  let x = buf.getChannelData(0), sr = buf.sampleRate;
+  const f = Math.max(1, Math.round(sr / 24000));
+  if (f > 1) { const y = new Float32Array(Math.floor(x.length / f)); for (let i = 0; i < y.length; i++) { let s = 0; for (let k = 0; k < f; k++) s += x[i * f + k]; y[i] = s / f; } x = y; sr = sr / f; }
+  const win = Math.max(1, Math.round(sr * .01)), n = Math.floor(x.length / win), rms = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < win; k++) { const v = x[i * win + k]; s += v * v; } rms[i] = Math.sqrt(s / win); }
+  let peak = 0; for (const v of rms) peak = Math.max(peak, v);
+  if (peak < .01) return null;
+  const th = Math.max(.006, peak * .06);       // 'ㅅ' 같은 작은 첫소리도 남도록 낮게
+  let a0 = 0; while (a0 < n && rms[a0] < th) a0++;
+  let a1 = n - 1; while (a1 > a0 && rms[a1] < th) a1--;
+  const y = x.slice(Math.max(0, (a0 - 12) * win), Math.min(x.length, (a1 + 15) * win));
+  let pk = 0; for (const v of y) pk = Math.max(pk, Math.abs(v));
+  const g = Math.min(8, .9 / (pk || 1)), fade = Math.round(sr * .012);
+  for (let i = 0; i < y.length; i++) y[i] *= g * Math.min(1, i / fade, (y.length - 1 - i) / fade);
+  return { pcm: y, sr };
+}
+// 마이크: 녹음할 때만 켜고 끝나면 바로 끔 (켜 둔 채면 아이패드 스피커 소리가 작아짐)
+const REC = { mr: null, timer: 0 };
+async function recStart(maxMs, onDone) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) throw new Error('nosupport');
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+  const mr = new MediaRecorder(stream), chunks = [];
+  mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  mr.onstop = () => { stream.getTracks().forEach(t => t.stop()); clearTimeout(REC.timer); REC.mr = null; onDone(new Blob(chunks, { type: mr.mimeType || 'audio/mp4' })); };
+  REC.mr = mr; mr.start(); REC.timer = setTimeout(recStop, maxMs);
+}
+function recStop() { if (REC.mr && REC.mr.state !== 'inactive') REC.mr.stop(); }
 
 /* ───────── 효과음 (Web Audio) ───────── */
 let AC = null;
@@ -2027,7 +2111,7 @@ function readBook(b, pi) {
   wds.forEach(el => el.onclick = () => { wds.forEach(e => e.classList.remove('lit')); el.classList.add('lit'); bounce(el); say(clean(el.textContent)); });
   // 🔊 한 낱말씩 불 켜며 읽기
   async function readAll() {
-    const tok = ++sayTok; if (synth) synth.cancel(); await sleep(60);
+    const tok = ++sayTok; stopClip(); if (synth) synth.cancel(); await sleep(60);
     for (const el of wds) { if (tok !== sayTok) return; wds.forEach(e => e.classList.remove('lit')); el.classList.add('lit'); await speak1(clean(el.textContent)); await sleep(120); }
     if (tok === sayTok) wds.forEach(e => e.classList.add('lit'));
   }
@@ -2071,6 +2155,86 @@ function giveStreakBonus() {
   return { coins: true, egg };
 }
 
+/* ───────── 🎙 엄마 목소리 녹음 화면 (부모 설정 안) ─────────
+   글자를 고르고 ● 녹음 → 말하기 → 저절로(또는 ■) 멈춤 → 다듬어서 저장하고 한 번 들려줌 */
+const escH = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function voiceLists(extra) {
+  const uniq = a => [...new Set(a.filter(Boolean))];
+  const snd = uniq([...CJ, ...EXTRA_C, ...VJ, ...EXTRA_V].map(phon));
+  const syl = uniq([...CJ.flatMap(c => VJ.map(v => compose(c, v))), ...ARIN_LESSONS.flatMap(l => l.syl), ...DAVIN_LESSONS.flatMap(l => l.syl), ...Object.keys(JONG1)]);
+  const word = uniq([...WORDS, ...DAVIN_LESSONS.flatMap(l => l.words)].map(x => x.w));
+  const known = new Set([...snd, ...syl, ...word]);
+  const mine = uniq([...[...VOICE.keys()].filter(k => !known.has(k)), extra]);
+  return { snd, syl, word, mine };
+}
+function voiceRec(tab = 'syl', cur = '') {
+  closeOv(); hush(); recStop();
+  const L = voiceLists(tab === 'mine' ? cur : ''), items = L[tab];
+  if (!cur || !items.includes(cur)) cur = items.find(k => !VOICE.has(k)) || items[0] || '';
+  const cnt = k => `${L[k].filter(x => VOICE.has(x)).length}${k === 'mine' ? '' : '/' + L[k].length}`;
+  const TABS = [['snd', '소리 (그 느 아)'], ['syl', '글자 (가 쇼 셔)'], ['word', '낱말'], ['mine', '직접 넣기']];
+  const ov = h(`<div class="ov"><div class="sheet vsheet">
+    <h2>🎙 엄마 목소리</h2>
+    <div class="note">글자를 고르고 <b>● 녹음</b>을 누른 뒤 또박또박 말해 주세요. 다 말하면 ■ 를 누르거나 기다리면 저절로 멈춰요. 녹음한 것은 앱이 엄마 목소리로 읽어 줘요 (나머지는 지금처럼 기계 음성). 이상하게 들리는 것만 골라서 해도 돼요 — 🤖 로 기계 음성을 먼저 들어 보세요.<br>
+    '소리'는 자음 소리(그, 느, 드…)와 모음 소리(아, 야…)예요. 짧게 한 번만 말해 주세요.</div>
+    <div class="seg" id="vtabs" style="margin-top:10px">${TABS.map(([k, t]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${t} <small>${cnt(k)}</small></button>`).join('')}</div>
+    ${tab === 'mine' ? `<div style="margin-top:10px"><input id="vin" placeholder="예: 미션 완료, 하마가 자요" style="font-size:18px;padding:8px 12px;border-radius:12px;border:1px solid #ddd;width:14em;max-width:100%"> <button class="sbtn" id="vadd">고르기</button>
+      <div class="note">앱이 읽어 주는 말이면 무엇이든 돼요 (친구 이름, 그림책 낱말, 칭찬 말…). 문장부호는 상관없어요.</div></div>` : ''}
+    <div class="vgrid">${items.map(k => `<button data-k="${escH(k)}" class="${VOICE.has(k) ? 'rec' : ''} ${k === cur ? 'cur' : ''}">${escH(k)}</button>`).join('') || '<div class="note">아직 없어요. 위에 적고 [고르기]를 누르세요.</div>'}</div>
+    <div class="vpanel"><b class="vcur"></b>
+      <button class="sbtn recb">● 녹음</button><button class="sbtn vplay">▶ 엄마</button><button class="sbtn vtts">🤖 기계</button><button class="sbtn vdel">🗑</button><button class="sbtn vnext">다음 ▶</button>
+      <div class="vstat"></div></div>
+    <div style="text-align:right;margin-top:12px"><button class="sbtn" id="vclose" style="background:var(--dav);font-size:20px">닫기</button></div>
+  </div></div>`);
+  document.body.append(ov);
+  const recb = $('.recb', ov), stat = t => { $('.vstat', ov).textContent = t; };
+  const btnOf = k => $$('.vgrid button', ov).find(b => b.dataset.k === k);
+  const recount = () => { const s = $('#vtabs .on small', ov); if (s) s.textContent = `${items.filter(x => VOICE.has(x)).length}${tab === 'mine' ? '' : '/' + items.length}`; };
+  function select(k, listen) {
+    if (REC.mr) return;
+    cur = k; $$('.vgrid button', ov).forEach(b => b.classList.toggle('cur', b.dataset.k === k));
+    $('.vcur', ov).textContent = k; stat(VOICE.has(k) ? '🎙 녹음 있음' : '아직 녹음 없음 (기계 음성)');
+    const b = btnOf(k); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest' });
+    if (listen) { hush(); const c = VOICE.get(k); if (c) playClip(c); else speakTTS(k); }
+  }
+  $$('.vgrid button', ov).forEach(b => b.onclick = () => select(b.dataset.k, true));
+  $$('#vtabs button', ov).forEach(b => b.onclick = () => { if (!REC.mr) voiceRec(b.dataset.t); });
+  if ($('#vadd', ov)) $('#vadd', ov).onclick = () => { const t = vkey($('#vin', ov).value); if (t) voiceRec('mine', t); };
+  recb.onclick = async () => {
+    if (REC.mr) return recStop();
+    if (!cur) return;
+    hush(); const k = cur;
+    stat('마이크 준비 중…');
+    try {
+      await recStart(tab === 'mine' ? 8000 : tab === 'word' ? 4000 : 2500, async blob => {
+        if (!ov.isConnected) return;   // 녹음 중에 창을 닫음: 저장하지 않음
+        recb.classList.remove('on'); recb.textContent = '● 녹음'; stat('다듬는 중…');
+        try {
+          const c = await clipFromBlob(blob);
+          if (!c) return stat('소리가 거의 안 들렸어요. 조금 더 크게, 아이패드 가까이에서 다시 해 주세요.');
+          VOICE.set(k, c); await VDB.put(k, c);
+          const b = btnOf(k); if (b) b.classList.add('rec'); recount();
+          stat('저장했어요 ✓ 마음에 안 들면 다시 ● 녹음'); playClip(c);
+        } catch (e) { console.warn('voice save', e); stat('저장하지 못했어요. 다시 해 주세요.'); }
+      });
+      recb.classList.add('on'); recb.textContent = '■ 멈춤'; stat('말해 주세요… 🔴');
+    } catch (e) {
+      console.warn('mic', e);
+      stat('마이크를 쓸 수 없어요. 아이패드 설정 → Safari(또는 홈 화면 앱) → 마이크를 허용한 뒤 다시 해 주세요.');
+    }
+  };
+  $('.vplay', ov).onclick = () => { const c = VOICE.get(cur); if (c) { hush(); playClip(c); } else stat('아직 녹음이 없어요'); };
+  $('.vtts', ov).onclick = () => { hush(); if (cur) speakTTS(cur); };
+  $('.vdel', ov).onclick = async () => {
+    if (!VOICE.has(cur) || !confirm(`'${cur}' 녹음을 지울까요?`)) return;
+    VOICE.delete(cur); await VDB.del(cur).catch(() => {});
+    const b = btnOf(cur); if (b) b.classList.remove('rec'); recount(); stat('지웠어요 (이제 기계 음성)');
+  };
+  $('.vnext', ov).onclick = () => { if (items.length) select(items[(items.indexOf(cur) + 1) % items.length], true); };
+  $('#vclose', ov).onclick = () => { recStop(); ov.remove(); settings(); };
+  if (cur) select(cur, false);
+}
+
 /* ───────── ⚙️ 부모 설정 ───────── */
 function settings() {
   const vs = koVoices();
@@ -2084,6 +2248,9 @@ function settings() {
       : '<div class="note">한국어 목소리를 찾지 못했어요. 그래도 소리가 나는지 아래 단추로 확인해 보세요.</div>'}
     <button class="sbtn" id="test" style="margin-left:6px">🔊 들어 보기</button>
     <div class="note" style="margin-top:6px">소리가 안 나거나 어색하면: 아이패드 설정 → 손쉬운 사용 → 콘텐츠 말하기 → 음성 → 한국어 → '유나(향상됨)' 받기. 무음 모드면 효과음이 안 날 수 있어요.</div>
+    <h3>🎙 엄마 목소리</h3>
+    <div class="note">기계 음성이 이상하게 읽는 글자(쇼, 셔…)를 엄마가 직접 녹음하면, 앱이 그 글자는 엄마 목소리로 읽어 줘요. 녹음은 이 아이패드에 저장돼요.</div>
+    <button class="sbtn" id="vrec" style="margin-top:6px">🎙 녹음하기 · 지금 ${VOICE.size}개</button>
     <h3>지금까지</h3>
     <table>${row('davin')}${row('arin')}</table>
     <h3>🪙 포켓몬·티니핑 방 연결</h3>
@@ -2122,6 +2289,7 @@ function settings() {
   $$('#rate button', ov).forEach(b => b.onclick = () => { S.rate = +b.dataset.r; save(); $$('#rate button', ov).forEach(o => o.classList.toggle('on', o === b)); say('가나다라마바사'); });
   const sel = $('#voice', ov); if (sel) sel.onchange = () => { S.voice = sel.value; save(); pickVoice(); say('안녕! 한글 놀이 하자!'); };
   $('#test', ov).onclick = () => say('안녕! 한글 놀이 하자!', 300, '그', 200, '아', 300, '가');
+  $('#vrec', ov).onclick = () => voiceRec();
   $$('[data-reset]', ov).forEach(b => b.onclick = () => {
     const k = b.dataset.reset;
     if (confirm(`${KIDS[k].name} 별·스티커·기록을 모두 지울까요? 되돌릴 수 없어요.`)) { S.kids[k] = freshKid(); save(); ov.remove(); go(home); }
