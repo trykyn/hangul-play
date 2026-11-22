@@ -612,18 +612,43 @@ const VDB = {
   loadAll() { return this.run('readonly', s => { const r = s.openCursor(); r.onsuccess = () => { const c = r.result; if (c) { VOICE.set(c.key, c.value); c.continue(); } }; }); },
 };
 try { VDB.loadAll().catch(e => console.warn('voice', e)); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
-let curClip = null;
-function stopClip() { const s = curClip; curClip = null; if (s) { try { s.stop(); } catch (e) {} s.done(); } }
+// 녹음은 <audio> 로 재생 (Web Audio 는 아이패드 무음 모드·마이크 쓴 뒤에 소리가 안 날 때가 있음).
+// 아이패드는 손가락으로 한 번 재생한 <audio> 만 나중에 저절로 재생할 수 있어서, 하나를 처음 터치 때 풀어 두고 계속 씀
+function wavURL(pcm, sr) {
+  const n = pcm.length, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
+const AUD = new Audio(), clipURL = new WeakMap();
+AUD.preload = 'auto'; AUD.setAttribute('playsinline', '');
+let audUnlocked = false, audTrying = false, clipDone = null;
+const SILENT = wavURL(new Float32Array(1200), 24000);
+function unlockAud() {
+  if (audUnlocked || audTrying || clipDone) return; audTrying = true;
+  AUD.src = SILENT;
+  const p = AUD.play();
+  if (!p) { audTrying = false; audUnlocked = true; return; }
+  p.then(() => { audUnlocked = true; if (!clipDone) AUD.pause(); }).catch(() => {}).finally(() => { audTrying = false; });
+}
+// 터치는 손을 뗄 때(touchend·click)가 '사용자 동작'으로 인정됨
+for (const ev of ['touchend', 'click']) document.addEventListener(ev, unlockAud, { capture: true, passive: true });
+// 소리는 아이패드 무음 모드와 상관없이 (지원하는 아이패드만)
+function audioSession(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {} }
+audioSession('playback');
+function stopClip() { const f = clipDone; clipDone = null; if (f) { try { AUD.pause(); } catch (e) {} f(); } }
 function playClip(c) {
   return new Promise(res => {
-    const a = ac(); if (!a) return res();
     stopClip();
-    const b = a.createBuffer(1, c.pcm.length, c.sr); b.getChannelData(0).set(c.pcm);
-    const s = a.createBufferSource(); s.buffer = b; s.connect(a.destination);
-    let fin = false; s.done = () => { if (!fin) { fin = true; res(); } };
-    s.onended = () => { if (curClip === s) curClip = null; s.done(); };
-    curClip = s; s.start();
-    setTimeout(s.done, c.pcm.length / c.sr * 1000 + 400);   // 소리가 막혀도 다음으로
+    let fin = false; const done = () => { if (fin) return; fin = true; AUD.onended = AUD.onerror = null; if (clipDone === done) clipDone = null; res(); };
+    clipDone = done;
+    let url = clipURL.get(c); if (!url) { url = wavURL(c.pcm, c.sr); clipURL.set(c, url); }
+    AUD.onended = AUD.onerror = done;
+    AUD.src = url; AUD.currentTime = 0;
+    const p = AUD.play(); if (p) p.catch(e => { console.warn('clip', e); done(); });
+    setTimeout(done, c.pcm.length / c.sr * 1000 + 600);   // 소리가 막혀도 다음으로
   });
 }
 // 녹음 → 24kHz 한 줄로 줄이고, 앞뒤 조용한 곳 자르고, 크기 맞추기 (거의 안 들리면 null)
@@ -650,10 +675,13 @@ async function clipFromBlob(blob) {
 const REC = { mr: null, timer: 0 };
 async function recStart(maxMs, onDone) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) throw new Error('nosupport');
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+  stopClip(); audioSession('play-and-record');
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } }); }
+  catch (e) { audioSession('playback'); throw e; }
   const mr = new MediaRecorder(stream), chunks = [];
   mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-  mr.onstop = () => { stream.getTracks().forEach(t => t.stop()); clearTimeout(REC.timer); REC.mr = null; onDone(new Blob(chunks, { type: mr.mimeType || 'audio/mp4' })); };
+  mr.onstop = () => { stream.getTracks().forEach(t => t.stop()); audioSession('playback'); clearTimeout(REC.timer); REC.mr = null; onDone(new Blob(chunks, { type: mr.mimeType || 'audio/mp4' })); };
   REC.mr = mr; mr.start(); REC.timer = setTimeout(recStop, maxMs);
 }
 function recStop() { if (REC.mr && REC.mr.state !== 'inactive') REC.mr.stop(); }
@@ -679,6 +707,7 @@ const SFX = {
 let unlocked = false;
 document.addEventListener('pointerdown', () => {
   ac();
+  unlockAud();
   if (!unlocked && synth) { unlocked = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); }
 }, { capture: true });
 
