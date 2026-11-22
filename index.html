@@ -615,7 +615,7 @@ function confetti(n = 36) {
    ⭐ 과 오늘의 미션 칸은 한 번에 맞혔을 때만 — 틀린 문제는 맞혀도 '다음엔 한 번에!' (복습은 나중에 다시 나옴) */
 const thinkMs = () => kid === 'arin' ? 1800 : 2500;
 function later(el, fn, ms) {
-  setTimeout(function w() { if (!el.isConnected) return; if ($('.ov')) return setTimeout(w, 400); fn(); }, ms);
+  setTimeout(function w() { if (!el.isConnected) return; if ($('.ov') || (DM && DM.ending)) return setTimeout(w, 400); fn(); }, ms);
 }
 function thinkLock(area, replay) {
   if (!area || !area.isConnected || area.classList.contains('think')) return;
@@ -658,6 +658,8 @@ function addStar(fromEl) {
 const app = $('#app');
 let cleanups = [];
 function go(fn, ...a) {
+  // 미션 칸이 방금 다 찼으면 다음 문제로 가지 않고 바로 '미션 완료!' (다음 문제 위에 창이 뜨지 않게)
+  if (DM && DM.ending && fn !== daily) return taskDone();
   cleanups.forEach(f => { try { f(); } catch (e) {} }); cleanups = [];
   hush(); closeOv();
   app.innerHTML = ''; fn(...a);
@@ -1181,9 +1183,11 @@ function report(id) {
   const d = dayState(), t = taskOf(id); if (!t) return;
   d.prog[id] = (d.prog[id] || 0) + 1; save();
   const pb = $('.pill b'); if (pb) { pb.textContent = Math.min(d.prog[id], t.n); bounce(pb.parentElement, 'bump'); }
-  if (d.prog[id] >= t.n) { DM.finished = true; const my = DM; setTimeout(() => { if (DM === my) taskDone(); }, 1900); }
+  // 다 찼으면: 칭찬을 잠깐 듣고 '미션 완료!' — 그동안(ending) 다음 문제는 나오지 않음
+  if (d.prog[id] >= t.n) { DM.finished = true; DM.ending = true; const my = DM; setTimeout(() => { if (DM === my && my.ending) taskDone(); }, 1900); }
 }
 function taskDone() {
+  if (DM) DM.ending = false;
   const d = dayState(), next = dailyTasks().find(t => !isDone(d, t));
   if (!next) return dayDone();
   hush(); closeOv();
@@ -1542,7 +1546,7 @@ function blocks(mode = 'free') {
       setTimeout(() => {
         SFX.tada(); confetti(24); showBonus(s);
         if (!tries) { addStar(res); report('build'); } else oops();
-        setTimeout(() => { if (m.isConnected) newTarget(); }, 1900);
+        later(m, newTarget, 1900);
       }, 1500);
     } else {
       say(s, 500, target);
@@ -1715,7 +1719,7 @@ function balloons() {
       }
       say(phon(b.j));
       if (!missed) { addStar(b.el); report('balloon'); } else oops();
-      setTimeout(() => { if (sky.isConnected) round(); }, 1500);
+      later(sky, round, 1500);
     } else {
       SFX.no(); bounce(b.el, 'wob'); say(phon(b.j));
       missed = true; const x = info(target); thinkLock(sky, [phon(target), 350, x.w]);
