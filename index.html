@@ -576,7 +576,7 @@ function speakTTS(t) {
     if (!synth) return res();
     const u = new SpeechSynthesisUtterance(t);
     u.lang = 'ko-KR'; if (koVoice) u.voice = koVoice; u.rate = S.rate; u.pitch = 1.05;
-    let done = false; const fin = () => { if (!done) { done = true; res(); } };
+    let done = false; const fin = () => { if (!done) { done = true; duckWait(); res(); } };
     u.onend = fin; u.onerror = fin; setTimeout(fin, 1600 + t.length * 450);
     synth.speak(u);
   });
@@ -644,16 +644,28 @@ for (const ev of ['touchend', 'click']) document.addEventListener(ev, unlockAud,
 function audioSession(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {} }
 audioSession('playback');
 function stopClip() { const f = clipDone; clipDone = null; if (f) { try { AUD.pause(); } catch (e) {} f(); } }
+// 기계 음성이 말하는 동안·막 끝난 직후, 마이크를 막 끈 직후에는 아이패드가 다른 소리를 잠깐 작게 줄여 둠(더킹).
+// 그때 녹음을 틀면 작게 들리므로, 그런 때는 조금 기다렸다가 틀기
+const DUCK_MS = 700;
+let quietUntil = 0;
+function duckWait(ms = DUCK_MS) { quietUntil = Math.max(quietUntil, performance.now() + ms); }
 function playClip(c) {
   return new Promise(res => {
     stopClip();
     let fin = false; const done = () => { if (fin) return; fin = true; AUD.onended = AUD.onerror = null; if (clipDone === done) clipDone = null; res(); };
     clipDone = done;
     let url = clipURL.get(c); if (!url) { url = wavURL(c.pcm, c.sr); clipURL.set(c, url); }
-    AUD.onended = AUD.onerror = done;
-    AUD.src = url; AUD.currentTime = 0;
-    const p = AUD.play(); if (p) p.catch(e => { console.warn('clip', e); done(); });
-    setTimeout(done, c.pcm.length / c.sr * 1000 + 600);   // 소리가 막혀도 다음으로
+    const start = () => {
+      if (fin) return;
+      if (synth && (synth.speaking || synth.pending)) { synth.cancel(); duckWait(); return setTimeout(start, DUCK_MS); }
+      const wait = quietUntil - performance.now();
+      if (wait > 20) return setTimeout(start, wait);
+      AUD.onended = AUD.onerror = done;
+      AUD.volume = 1; AUD.src = url; AUD.currentTime = 0;
+      const p = AUD.play(); if (p) p.catch(e => { console.warn('clip', e); done(); });
+      setTimeout(done, c.pcm.length / c.sr * 1000 + 600);   // 소리가 막혀도 다음으로
+    };
+    start();
   });
 }
 // 녹음 → 24kHz 한 줄로 줄이고, 앞뒤 조용한 곳 자르고, 크기 맞추기 (거의 안 들리면 null)
@@ -686,7 +698,7 @@ async function recStart(maxMs, onDone) {
   catch (e) { audioSession('playback'); throw e; }
   const mr = new MediaRecorder(stream), chunks = [];
   mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-  mr.onstop = () => { stream.getTracks().forEach(t => t.stop()); audioSession('playback'); clearTimeout(REC.timer); REC.mr = null; onDone(new Blob(chunks, { type: mr.mimeType || 'audio/mp4' })); };
+  mr.onstop = () => { stream.getTracks().forEach(t => t.stop()); audioSession('playback'); duckWait(900); clearTimeout(REC.timer); REC.mr = null; onDone(new Blob(chunks, { type: mr.mimeType || 'audio/mp4' })); };
   REC.mr = mr; mr.start(); REC.timer = setTimeout(recStop, maxMs);
 }
 function recStop() { if (REC.mr && REC.mr.state !== 'inactive') REC.mr.stop(); }
@@ -713,7 +725,7 @@ let unlocked = false;
 document.addEventListener('pointerdown', () => {
   ac();
   unlockAud();
-  if (!unlocked && synth) { unlocked = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); }
+  if (!unlocked && synth) { unlocked = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.onend = u.onerror = () => duckWait(); synth.speak(u); duckWait(); }
 }, { capture: true });
 
 /* ───────── 화면 효과 ───────── */
