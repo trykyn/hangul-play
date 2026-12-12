@@ -955,8 +955,17 @@ function nextDay(p, k = K()) {
 }
 function dayState() {
   const k = K(), t = dayKey();
-  if (!k.dm || k.dm.date !== t) { const p = k.dm; k.dm = { date: t, ...nextDay(p, k), prog: {}, done: false }; save(); }
+  if (!k.dm || k.dm.date !== t) { const p = k.dm; if (p && !p.done && p.date < t) settleDay(p, k); k.dm = { date: t, ...nextDay(p, k), prog: {}, done: false }; save(); }
   return k.dm;
+}
+// 할 일을 다 했는데 앱을 닫아서 '끝'이 안 된 지난날: 그날 날짜로 🏅 + 코인 (7일 연속 보너스는 그날 화면에서만)
+function settleDay(p, k) {
+  if (!dailyTasks(p).every(t => isDone(p, t))) return;
+  p.done = true; k.log[p.date] = 1;
+  if (p.paid || !S.house) return;
+  p.paid = true;
+  const ids = [...(p.chal && p.chal.ok ? [`hangul-${p.date}-chal`] : []), ...(p.exam && p.exam.ok ? [0, 1, 2].map(i => `hangul-unit${p.unit}-${i}`) : [])];
+  enqueue([{ d: p.date }, ...ids.map(id => ({ d: p.date, id }))]);
 }
 const EMPTY = { jamo: [], syl: [], words: [] };
 const curLesson = (d = dayState()) => d.mode === 'exam' ? { ...EMPTY, kind: 'exam', title: `🎓 승급 시험 · ${UNITS[kid][d.unit][1]}` }
@@ -987,9 +996,9 @@ function knownWords() {
 }
 const T = (id, ic, t, n) => ({ id, ic, t, n });
 const taskOf = id => dailyTasks().find(t => t.id === id);
-const isDone = (d, t) => (d.prog[t.id] || 0) >= t.n;
-function dailyTasks() {
-  const l = curLesson();
+const isDone = (d, t) => (d.prog[t.id] || 0) >= t.n || ((t.id === 'chal' || t.id === 'exam') && !!d[t.id]); // 도전·시험: 결과가 있으면 끝 (확인을 안 눌러도)
+function dailyTasks(d) {
+  const l = curLesson(d);
   if (l.kind === 'exam') return [T('review', '🔁', '몸풀기', 3), T('exam', '🎓', '승급 시험', 1)];
   if (l.kind === 'fix') return kid === 'arin' ? [T('review', '🔁', '복습', 6), T('balloon', '🎈', '풍선 톡톡', 5)] : [T('review', '🔁', '복습', 8), T('puzzle', '🧩', '낱말 퍼즐', 2)];
   return [...baseTasks(l), T('chal', '🎯', '오늘의 도전', 1)];
@@ -1055,7 +1064,8 @@ function daily() {
   DM = null;
   document.body.className = kid;
   topbar('📅 오늘의 한글', () => go(menu));
-  const d = dayState(), l = curLesson(d), tasks = dailyTasks();
+  const d = dayState(), l = curLesson(d), tasks = dailyTasks(d);
+  if (!d.done && tasks.every(t => isDone(d, t))) return dayDone();
   const m = mainEl(); m.classList.add('dmain');
   const next = tasks.find(t => !isDone(d, t));
   const tl = h('<div class="dtasks"></div>');
@@ -1296,8 +1306,7 @@ function testRun(kind) {
     const el = h(`<div class="tend"><div class="tbig">${r.ok ? (isExam ? '🎖️' : '🏆') : '💪'}</div><div class="tmsg">${title}</div>
       <div class="tscore">${(r.marks || []).map(x => x ? '⭕' : '❌').join('')}</div><div class="tsub">${r.n}개 중에 ${r.score}개 · ${note}</div>
       <button class="gobig press">▶ 확인</button></div>`);
-    const done = (d.prog[kind] || 0) >= 1;
-    $('.gobig', el).onclick = () => done ? go(daily) : finishTask(kind);
+    $('.gobig', el).onclick = () => fresh ? finishTask(kind) : go(daily);
     box.append(el);
     if (fresh) {
       if (r.ok) { SFX.tada(); confetti(50); }
