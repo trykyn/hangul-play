@@ -164,6 +164,13 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .rword{display:flex;gap:8px;background:#fff;border-radius:40px;padding:10px 34px;box-shadow:0 8px 0 var(--line)}
 .rword button{font-size:min(17vmin,130px);line-height:1.15;padding:0 6px;border-radius:24px}
 .rword button.lit{background:var(--kid3)}
+.rword.rsent{flex-wrap:wrap;justify-content:center;max-width:94vw;padding:10px 26px;gap:4px 14px}
+.rword.rsent button{font-size:min(10vmin,84px)}
+.spic{position:relative;display:inline-block;line-height:1}
+.spic i{position:absolute;right:-.42em;bottom:-.22em;font-style:normal;font-size:.62em}
+.rtabs{flex:none}
+.dhero .ssent{display:flex;align-items:center;gap:26px;background:#fff;border-radius:40px;padding:14px 34px;box-shadow:0 8px 0 var(--line);font-size:min(7vmin,54px)}
+.dhero .ssent .spic{font-size:1.7em}
 .hint{font-size:22px;color:var(--soft)}
 .choices{display:flex;gap:22px;flex-wrap:wrap;justify-content:center}
 .ch{width:min(22vmin,180px);height:min(22vmin,180px);border-radius:36px;background:#fff;font-size:min(14vmin,110px);box-shadow:0 7px 0 var(--line);transition:opacity .3s}
@@ -512,6 +519,10 @@ function fitBox(strokes, [X0, X1, Y0, Y1]) {
 }
 // 쌍자음 = 같은 자음 두 개를 나란히
 for (const [d, s] of [['ㄲ', 'ㄱ'], ['ㄸ', 'ㄷ'], ['ㅃ', 'ㅂ'], ['ㅆ', 'ㅅ'], ['ㅉ', 'ㅈ']]) STROKES[d] = [...fitBox(STROKES[s], [10, 44, 18, 84]), ...fitBox(STROKES[s], [56, 90, 18, 84])];
+// 겹받침 = 서로 다른 자음 두 개를 나란히 (닭 = ㄹ + ㄱ). GY: 두 자음 → 겹받침, GYR: 겹받침 → 두 자음
+const GY = { ㄱㅅ: 'ㄳ', ㄴㅈ: 'ㄵ', ㄴㅎ: 'ㄶ', ㄹㄱ: 'ㄺ', ㄹㅁ: 'ㄻ', ㄹㅂ: 'ㄼ', ㄹㅅ: 'ㄽ', ㄹㅌ: 'ㄾ', ㄹㅍ: 'ㄿ', ㄹㅎ: 'ㅀ', ㅂㅅ: 'ㅄ' };
+const GYR = Object.fromEntries(Object.entries(GY).map(([k, v]) => [v, k]));
+for (const [d, [a, b]] of Object.entries(GYR)) STROKES[d] = [...fitBox(STROKES[a], [10, 44, 18, 84]), ...fitBox(STROKES[b], [56, 90, 18, 84])];
 const jamoStrokes = j => STROKES[j].map(s => s.o ? circlePts(...s.o) : s);
 // 글자 모양별 자리 (획 굵기 8을 생각해서 칸 사이를 띄움): [x0, x1, y0, y1]
 const V_RIGHT = 'ㅏㅑㅐㅒ', V_LEFT = 'ㅓㅕㅔㅖ', V_DOWN = 'ㅗㅛ', V_UP = 'ㅜㅠ';
@@ -892,6 +903,14 @@ const ARIN_LESSONS = (() => {
 })();
 // 다빈: 자음 줄(가거고구기) 14과 → 쉬운 받침(ㄴㅇㅁㄹ) → ㅐㅔ → 받침 ㄱㅂㅅ → 겹모음 → 쌍자음
 // (그림책·이름에는 겹모음보다 받침이 훨씬 자주 나와서 받침을 먼저)
+/* 📝 문장: '누가' + '무엇을 해요' 를 섞어 만듦 → 그림도 두 개 (🐶 + 🍚).
+   보기는 '누가'만 다르거나 '무엇을 해요'만 다른 그림이라, 문장을 끝까지 읽어야 맞힘. at = 몇 번째 문장 과에서 나오는지 */
+const PH = str => str.match(/[가-힣 ]+[^가-힣 ]+/g).map(t => { const m = t.trim().match(/^([가-힣 ]+?)\s*([^가-힣 ]+)$/); return { w: m[1], e: m[2] }; });
+const WHO = PH('강아지가🐶 고양이가🐱 아기가👶 곰이🐻 토끼가🐰 오리가🦆 원숭이가🐒 아빠가👨 엄마가👩 할머니가👵');
+const DOES = [
+  ...PH('밥을 먹어요🍚 물을 마셔요💧 우유를 마셔요🥛 공을 차요⚽ 잠을 자요😴 노래를 불러요🎤 그림을 그려요🎨 손을 씻어요🧼 자전거를 타요🚲 모자를 써요🧢 신발을 신어요👟 춤을 춰요💃 웃어요😆 울어요😭').map(x => ({ ...x, at: 1 })),
+  ...PH('책을 읽어요📖 의자에 앉아요🪑 흙을 밟아요👣 닭을 안아요🐔 이를 닦아요🪥 옷을 입어요👕 꽃에 물을 줘요🌼 젓가락을 써요🥢').map(x => ({ ...x, at: 2 })),
+];
 const DAVIN_LESSONS = [
   ...CJ.map(c => ({ kind: 'row', title: `${c} 친구들`, hero: c, jamo: [c], syl: [...'ㅏㅓㅗㅜㅣ'].map(v => compose(c, v)), words: wordsWith(c) })),
   ...[
@@ -913,12 +932,20 @@ const DAVIN_LESSONS = [
   // 남은 받침: 여러 받침이 같은 소리로 남 (note = 무슨 소리인지). 쌍자음을 배운 뒤라 꽃·밖도 씀
   ...[
     ['받침 ㄷ ㅈ ㅊ ㅌ', 'ㄷ ㅈ ㅊ ㅌ', '모두 [ㄷ] 소리', '낮 빛 꽃 밭 솥 끝 윷 팥', '꽃🌼 빛💡 낮🌞 끝🏁 숟가락🥄 젓가락🥢 햇빛🌤️ 꽃병🏺 팥빙수🍧'],
-    ['받침 ㄲ ㅋ ㅍ', 'ㄲ ㅋ ㅍ', 'ㄲ ㅋ는 [ㄱ] · ㅍ은 [ㅂ] 소리', '밖 볶 닦 앞 옆 잎 숲 짚', '숲🌳 잎🍃 무릎🦵 부엌🍳 낚시🎣 볶음밥🍛 밖🚪'],
+    ['받침 ㄲ ㅆ ㅋ ㅍ', 'ㄲ ㅆ ㅋ ㅍ', 'ㄲ ㅋ는 [ㄱ] · ㅆ은 [ㄷ] · ㅍ은 [ㅂ] 소리', '밖 볶 닦 있 갔 앞 옆 잎 숲', '숲🌳 잎🍃 무릎🦵 부엌🍳 낚시🎣 볶음밥🍛 밖🚪'],
   ].map(([title, hero, note, syl, words]) => ({ kind: 'jong', title, hero, note, jamo: [], jong: hero, syl: syl.split(' '), words: W2(words) })),
   // 소리가 넘어가요(연음): 받침 다음 글자가 ㅇ 으로 시작하면 받침이 그 자리로 (음악 → [으막])
   { kind: 'link', title: '🔗 소리가 넘어가요', hero: '🔗', jamo: [], jong: '', syl: [], words: W2('음악🎵 얼음🧊 놀이터🛝 어린이🧒 목욕🛁 웃음😄 할아버지👴') },
   { kind: 'link', title: '🔗 먹어요 · 웃어요', hero: '🔗', jamo: [], jong: 'ㅎ', syl: [], words: W2('먹어요🍽️ 웃어요😆 입어요🧥 신어요👟 울어요😭 놀아요🪁 좋아요👍') },
+  // 7단원: 문장 읽기 (누가 + 무엇을 해요) · 받아쓰기 · 자주 나오는 겹받침
+  { kind: 'sent', title: '📝 문장 읽기', hero: '📝', jamo: [], jong: '', syl: [], words: [], sents: DOES.filter(x => x.at === 1) },
+  ...[
+    ['겹받침 ㄺ ㄼ', 'ㄺ ㄼ', '닭 [닥] · 여덟 [여덜]', '닭 흙 읽 밝 맑 넓 짧 굵', '닭🐔 흙🟫 여덟8️⃣ 읽어요📖 밟아요👣 닭꼬치🍢'],
+    ['겹받침 ㄵ ㄶ ㅀ ㅄ', 'ㄵ ㄶ ㅀ ㅄ', '앉아요 [안자요] · 없어요 [업써요]', '앉 많 않 싫 끓 없 값', '앉아요🪑 많아요🍬🍬🍬 싫어요🙅 끓어요♨️ 없어요🤷 값🏷️'],
+  ].map(([title, hero, note, syl, words]) => ({ kind: 'jong', dict: 1, title, hero, note, jamo: [], jong: hero, syl: syl.split(' '), words: W2(words) })),
+  { kind: 'sent', title: '📝 긴 문장 읽기', hero: '📝', jamo: [], jong: '', syl: [], words: [], sents: DOES.filter(x => x.at === 2) },
 ];
+const GY_SOUND = { ㄳ: 'ㄱ', ㄵ: 'ㄴ', ㄶ: 'ㄴ', ㄺ: 'ㄱ', ㄻ: 'ㅁ', ㄼ: 'ㄹ', ㄽ: 'ㄹ', ㄾ: 'ㄹ', ㄿ: 'ㅂ', ㅀ: 'ㄹ', ㅄ: 'ㅂ' };
 // 읽을 때 나는 소리: 받침 뒤 글자가 ㅇ 으로 시작하면 받침이 넘어감 (ㅇ 받침은 그대로, ㅎ 받침은 소리가 없어짐)
 function linkSound(w) {
   const s = [...w], isS = ch => /[가-힣]/.test(ch);
@@ -927,8 +954,19 @@ function linkSound(w) {
     const [c, v, t] = decompose(s[i]), [c2, v2, t2] = decompose(s[i + 1]);
     if (!t || t === 'ㅇ' || c2 !== 'ㅇ') continue;
     if (t === 'ㅎ') { s[i] = compose(c, v); continue; }
-    if (!CH.includes(t)) continue;          // 겹받침은 아직
+    if (GYR[t]) {   // 겹받침: 앞 자음은 남고 뒤 자음이 넘어감 (읽어요 → [일거요]), ㄶ ㅀ 은 ㅎ 이 없어짐 (많아요 → [마나요]), ㄳ ㅄ 의 ㅅ 은 [ㅆ] (없어요 → [업써요])
+      const [a, b] = GYR[t];
+      if (b === 'ㅎ') { s[i] = compose(c, v); s[i + 1] = compose(a, v2, t2); }
+      else { s[i] = compose(c, v, a); s[i + 1] = compose(b === 'ㅅ' ? 'ㅆ' : b, v2, t2); }
+      continue;
+    }
     s[i] = compose(c, v); s[i + 1] = compose(t, v2, t2);
+  }
+  // 겹받침 뒤에 ㅇ 이 안 오면 하나만 소리 남 (닭 → [닥], 여덟 → [여덜], 값 → [갑])
+  for (let i = 0; i < s.length; i++) {
+    if (!isS(s[i])) continue;
+    const [c, v, t] = decompose(s[i]);
+    if (GYR[t]) s[i] = compose(c, v, GY_SOUND[t]);
   }
   return s.join('');
 }
@@ -937,7 +975,7 @@ const REVIEW_DAY = { kind: 'review', title: '🔁 복습하는 날', jamo: [], s
 const lessonAt = i => LESSONS()[i] || REVIEW_DAY;
 /* 🎓 단원: 단원 마지막 과를 끝낸 다음 날은 승급 시험 (몇 번째 과에서 끝나는지, 이름) */
 const UNITS = {
-  davin: [[6, '자음 ㄱ~ㅅ'], [13, '자음 ㅇ~ㅎ'], [17, '받침 ㄴ ㅇ ㅁ ㄹ'], [22, 'ㅐ ㅔ · 받침 ㄱ ㅂ ㅅ'], [27, '겹모음 · 쌍자음'], [31, '남은 받침 · 소리 넘어가기']],
+  davin: [[6, '자음 ㄱ~ㅅ'], [13, '자음 ㅇ~ㅎ'], [17, '받침 ㄴ ㅇ ㅁ ㄹ'], [22, 'ㅐ ㅔ · 받침 ㄱ ㅂ ㅅ'], [27, '겹모음 · 쌍자음'], [31, '남은 받침 · 소리 넘어가기'], [35, '문장 · 겹받침']],
   arin: [[9, 'ㄱ ㄴ ㄷ ㄹ · ㅏ ㅓ ㅗ'], [18, 'ㅁ ㅂ ㅅ · ㅜ ㅡ ㅣ'], [27, 'ㅇ ㅈ ㅊ ㅋ · ㅑ ㅕ'], [35, 'ㅌ ㅍ ㅎ · ㅛ ㅠ']],
 };
 const unitEnding = i => UNITS[kid].findIndex(([e]) => e === i);
@@ -945,6 +983,11 @@ const unitEnding = i => UNITS[kid].findIndex(([e]) => e === i);
 const TEST = { chal: { davin: [5, 4], arin: [4, 3] }, exam: { davin: [10, 8], arin: [10, 7] } };
 // 오늘(p)이 끝난 뒤 다음 날: 못 끝냈으면 같은 날 다시 / 단원 끝 → 시험 / 시험 못 넘음 → 헷갈린 글자 복습 → 다시 시험
 function nextDay(p, k = K()) {
+  const r = nextDay0(p, k);
+  r.lesson = Math.min(r.lesson, LESSONS().length);   // 끝까지 간 뒤(복습하는 날)에는 '다음 과' 자리에서 기다림 → 새 과를 넣으면 다음 날 바로 이어짐
+  return r;
+}
+function nextDay0(p, k) {
   if (!p) return { lesson: 0 };
   if (p.mode === 'exam' && k.units[p.unit]) return { lesson: p.lesson + 1 };
   if (!p.done) return p.mode ? { lesson: p.lesson, mode: p.mode, unit: p.unit } : { lesson: p.lesson };
@@ -972,9 +1015,9 @@ const curLesson = (d = dayState()) => d.mode === 'exam' ? { ...EMPTY, kind: 'exa
   : d.mode === 'fix' ? { ...EMPTY, kind: 'fix', title: '🩹 헷갈린 글자 복습' } : lessonAt(d.lesson);
 // 지금까지 배운 것 (i = 몇 번째 과에서 배웠는지)
 function learned() {
-  const n = dayState().lesson, Ls = LESSONS().slice(0, n + 1), letters = [], syl = [], words = [];
-  Ls.forEach((l, i) => { l.jamo.forEach(v => letters.push({ v, i })); l.syl.forEach(v => syl.push({ v, i })); l.words.forEach(v => words.push({ v, i })); });
-  return { letters, syl, words, today: n };
+  const n = dayState().lesson, Ls = LESSONS().slice(0, n + 1), letters = [], syl = [], words = [], sents = [];
+  Ls.forEach((l, i) => { l.jamo.forEach(v => letters.push({ v, i })); l.syl.forEach(v => syl.push({ v, i })); l.words.forEach(v => words.push({ v, i })); (l.sents || []).forEach(v => sents.push({ v, i })); });
+  return { letters, syl, words, sents, today: n };
 }
 // 오늘 것 40%, 예전 것 60%
 function pickW(arr, today) {
@@ -1011,7 +1054,8 @@ function baseTasks(l) {
   }
   if (l.kind === 'review') return [T('review', '🔁', '복습', 8), T('puzzle', '🧩', '낱말 퍼즐', 2)];
   if (l.kind === 'link') return [T('read', '📖', '읽고 찾기', 3), T('puzzle', '🧩', '낱말 퍼즐', 2), T('review', '🔁', '복습', 6)];
-  return [T('build', '🧱', '글자 만들기', 3), T('puzzle', '🧩', '낱말 퍼즐', 2), T('wtrace', '✏️', '낱말 쓰기', 1), T('review', '🔁', '복습', 6)];
+  if (l.kind === 'sent') return [T('sent', '📝', '문장 읽기', 4), T('dict', '✍️', '받아쓰기', 2), T('review', '🔁', '복습', 6)];
+  return [T('build', '🧱', '글자 만들기', 3), l.dict ? T('dict', '✍️', '받아쓰기', 2) : T('puzzle', '🧩', '낱말 퍼즐', 2), T('wtrace', '✏️', '낱말 쓰기', 1), T('review', '🔁', '복습', 6)];
 }
 // 아린 풍선: 지금까지 배운 글자 전부
 const reviewSet = () => [...new Set(learned().letters.map(x => x.v))];
@@ -1043,6 +1087,12 @@ function heroEl(l) {
     const el = h(`<div class="dhero"><button class="big ${isCons(L) ? '' : 'v'}">${L}</button><button class="em">${x.e}</button></div>`);
     $('.big', el).onclick = () => { bounce($('.big', el)); say(phon(L), 350, x.w); };
     $('.em', el).onclick = () => { bounce($('.em', el)); say(x.w); };
+    return el;
+  }
+  if (l.kind === 'sent') {   // 📝 문장 하나 + 그림 (누르면 읽어 줌)
+    const x = l.sents[0], s = `${WHO[0].w} ${x.w}`;
+    const el = h(`<div class="dhero"><button class="ssent"><span class="spic">${WHO[0].e}<i>${x.e}</i></span><span>${s}</span></button></div>`);
+    $('.ssent', el).onclick = () => { bounce($('.ssent', el)); say(s); };
     return el;
   }
   if (l.kind === 'link') {   // 🔗 소리가 넘어가요: 낱말 아래에 읽는 소리 [으막]
@@ -1091,6 +1141,7 @@ function daily() {
     else if (l.kind === 'review') say('오늘은 복습하는 날!');
     else if (l.kind === 'exam') say('오늘은 승급 시험!', 300, '몸풀기 하고 도전하자!');
     else if (l.kind === 'fix') say('오늘은 헷갈린 글자 복습!', 300, '내일 다시 시험 보자!');
+    else if (l.kind === 'sent') say('오늘은 문장 읽기!', 300, `${WHO[0].w} ${l.sents[0].w}`);
     else if (l.kind === 'link') say('오늘은 소리가 넘어가는 말!', 300, ...l.words.slice(0, 2).flatMap(x => [x.w, 300]));
     else say('오늘 배울 글자', 300, ...l.syl.slice(0, 3).flatMap(s => [s, 250]));
   }
@@ -1106,6 +1157,8 @@ function startTask(id) {
   else if (id === 'balloon') go(balloons);
   else if (id === 'build') go(blocks, 'quiz');
   else if (id === 'read') go(readQuiz);
+  else if (id === 'sent') go(readQuiz, 'sent');
+  else if (id === 'dict') go(blocks, 'dict');
   else if (id === 'puzzle') go(puzzle);
   else if (id === 'review') go(review);
   else if (id === 'wtrace') go(traceWord, dmWord(1, 3));
@@ -1161,9 +1214,10 @@ function fillOthers(a, pool, extra, n) {
 function makeQ(L) {
   const types = [];
   if (kid === 'arin') { if (L.letters.length) types.push('hearL', 'picL'); if (L.syl.length) types.push('hearS', 'hearS'); }
-  else { if (L.syl.length) types.push('hearS'); if (L.words.length) types.push('readW', 'spell', 'spell'); }
+  else { if (L.syl.length) types.push('hearS'); if (L.words.length) types.push('readW', 'spell', 'spell'); if (L.sents && L.sents.length) types.push('readS'); }
   if (!types.length) return null;
   const ty = rnd(types);
+  if (ty === 'readS') return sentQ(L);
   const letterOpt = j => ({ html: jamoHTML(j), val: j, say: [phon(j)] });
   if (ty === 'hearL' || ty === 'picL') {
     const pool = ty === 'picL' ? L.letters.filter(x => info(x.v)) : L.letters;
@@ -1192,6 +1246,15 @@ function makeQ(L) {
   for (let k = 0; k < 30 && wrong.size < 2; k++) { const sy = [...w.w], i = Math.floor(Math.random() * sy.length); sy[i] = mutateSyl(sy[i]); const s = sy.join(''); if (s !== w.w) wrong.add(s); }
   const opts = shuffle([w.w, ...wrong]).map(s => ({ html: s, val: s, say: [s], cls: 'w' }));
   return { ty, show: `<button class="qbig">${w.e}</button><div class="hint">맞게 쓴 글씨를 골라요</div>`, tap: [w.w], ask: [w.w], opts, ans: w.w, done: [w.w] };
+}
+// 📝 문장 읽고 그림 고르기: 맞는 그림 + '누가'만 다른 그림 + '무엇을 해요'만 다른 그림
+const sentPic = (a, b) => `<span class="spic">${a.e}<i>${b.e}</i></span>`;
+function sentQ(L) {
+  const d = pickW(L.sents, L.today), who = rnd(WHO), s = `${who.w} ${d.w}`;
+  const d2 = rnd(L.sents.map(x => x.v).filter(x => x.e !== d.e)), w2 = rnd(WHO.filter(x => x !== who));
+  const opt = (a, b) => ({ html: sentPic(a, b), val: `${a.w} ${b.w}`, say: [`${a.w} ${b.w}`] });
+  const opts = shuffle([opt(who, d), opt(w2, d), ...(d2 ? [opt(who, d2)] : [])]);
+  return { ty: 'readS', show: `<div class="rword rsent">${s.split(' ').map(x => `<button>${x}</button>`).join('')}</div><div class="hint">끝까지 읽고 그림을 골라요 · 낱말을 누르면 소리가 나요</div>`, tap: null, ask: null, opts, ans: s, done: [s] };
 }
 /* ───────── 문제 화면 공통 도구 (복습 · 도전 · 시험 · 읽고 찾기 · 이름 읽기) ───────── */
 // 낱말 글자 단추: 누르면 그 글자만 불 켜고 소리. 돌려주는 함수 = 모두 불 켜기 (맞혔을 때)
@@ -1239,7 +1302,7 @@ function review() {
       } else {
         SFX.no(); bounce(b, 'shake'); b.classList.add('no'); say(...o.say);
         if (!q.again) { q.again = true; retry.push({ ...q, wrong: false, opts: shuffle(q.opts) }); }
-        if (!q.wrong && q.ty !== 'readW') recordMiss(q.ans, o.val);
+        if (!q.wrong && !q.ty.startsWith('read')) recordMiss(q.ans, o.val);
         q.wrong = true; thinkLock(ch, q.ask);
       }
     });
@@ -1258,7 +1321,7 @@ function testRun(kind) {
   if (d[kind]) return showEnd(d[kind]);
   weakBoost = false; cleanups.push(() => { weakBoost = true; });
   const L = learned();
-  const sub = (a, b) => ({ letters: L.letters.filter(x => x.i >= a && x.i <= b), syl: L.syl.filter(x => x.i >= a && x.i <= b), words: L.words.filter(x => x.i >= a && x.i <= b), today: b });
+  const sub = (a, b) => ({ letters: L.letters.filter(x => x.i >= a && x.i <= b), syl: L.syl.filter(x => x.i >= a && x.i <= b), words: L.words.filter(x => x.i >= a && x.i <= b), sents: L.sents.filter(x => x.i >= a && x.i <= b), today: b });
   const U = UNITS[kid], lo = isExam ? (d.unit ? U[d.unit - 1][0] + 1 : 0) : L.today;
   const main = sub(lo, L.today), old = isExam ? L : sub(0, L.today - 1);
   const nMain = isExam ? Math.ceil(N * .7) : N - 2;
@@ -1286,7 +1349,7 @@ function testRun(kind) {
       markRight(bs, good); litAll();
       marks.push(ok); save(); paintDots();
       if (ok) { SFX.ok(); say(...q.done); addStar(b); recordHit(q.ans); }
-      else { SFX.no(); bounce(b, 'shake'); if (q.ty !== 'readW') recordMiss(q.ans, o.val); say('정답은', 300, ...q.done); bounce(good, 'pop'); }
+      else { SFX.no(); bounce(b, 'shake'); if (!q.ty.startsWith('read')) recordMiss(q.ans, o.val); say('정답은', 300, ...q.done); bounce(good, 'pop'); }
       later(box, next, ok ? 1900 : 3000);
     });
   }
@@ -1676,19 +1739,24 @@ const EXTRA_C = ['ㄲ', 'ㄸ', 'ㅃ', 'ㅆ', 'ㅉ'], EXTRA_V = ['ㅐ', 'ㅔ', '�
 const oneWord = s => ONE[s] || JONG1[s] || (knownWords().find(x => x.w === s) || {}).e;
 function blocks(mode = 'free') {
   const dm = isDM('build'); if (dm) mode = 'quiz';
-  topbar('🧱 글자 만들기', () => go(menu));
+  const dd = isDM('dict'); if (dd) mode = 'dict';
+  const dict = mode === 'dict';   // ✍️ 받아쓰기: 낱말을 듣고 한 글자씩 만들기
+  topbar(dict ? '✍️ 받아쓰기' : '🧱 글자 만들기', () => go(menu));
   const m = mainEl();
   const L = learned(), know = new Set(L.letters.map(x => x.v));
   // 받침 칸은 다빈이만: 마음대로 놀 때는 언제나, 소리 듣고 만들기는 받침을 배운 뒤부터
   // (아린이는 '가' 다음에 ㄴ을 누르면 '간'이 아니라 '나'가 되게)
   const jongMode = kid === 'davin' && (mode === 'free' || LESSONS().slice(0, L.today + 1).some(l => l.kind === 'jong'));
+  const gyOK = kid === 'davin' && LESSONS().slice(0, L.today + 1).some(l => (l.jong || '').split(' ').some(j => GYR[j]));   // 겹받침을 배웠으면
   // 아린이 글자판은 배운 글자만 (처음엔 ㄱ ㄴ ㅏ), 다빈이는 기본 글자 모두 + 배운 쌍자음·겹모음
   const arinSet = new Set([...know, ...ARIN_LETTERS.slice(0, 3)]);
   const cons = kid === 'arin' ? CJ.filter(j => arinSet.has(j)) : [...CJ, ...EXTRA_C.filter(j => know.has(j))];
   const vows = kid === 'arin' ? VJ.filter(j => arinSet.has(j)) : [...VJ, ...EXTRA_V.filter(j => know.has(j))];
   if (jongMode || cons.length + vows.length > 24) m.classList.add('jm');
   else if (cons.length + vows.length <= 14) m.classList.add('few');   // 아린이처럼 글자가 적으면 글자판을 크게
-  if (!dm) m.append(tabs([['free', '🧱 마음대로'], ['quiz', '🎯 소리 듣고 만들기']], mode, t => go(blocks, t)));
+  if (!dm && !dd) m.append(tabs([['free', '🧱 마음대로'], ['quiz', '🎯 소리 듣고 만들기'], ...(kid === 'davin' ? [['dict', '✍️ 받아쓰기']] : [])], mode, t => go(blocks, t)));
+  const wh = h('<div class="wordhead"></div>');
+  if (dict) m.append(wh);
   const eq = h(`<div class="eq"><button class="slot cs"></button><span class="op">+</span><button class="slot vs"></button>
     ${jongMode ? '<span class="op">+</span><button class="slot ts"></button>' : ''}<span class="op">=</span><button class="slot res">?</button></div>`);
   const bonus = h('<div class="bonus"></div>');
@@ -1699,7 +1767,14 @@ function blocks(mode = 'free') {
   const cs = $('.cs', eq), vs = $('.vs', eq), ts = $('.ts', eq), res = $('.res', eq);
   cons.forEach(j => { const b = h(`<button class="press">${j}</button>`); b.onclick = () => pick(j); cp.append(b); });
   vows.forEach(j => { const b = h(`<button class="press">${j}</button>`); b.onclick = () => pick(j); vp.append(b); });
-  const needT = () => mode === 'quiz' && target && !!decompose(target)[2];
+  const needT = () => (mode === 'quiz' || dict) && target && !!decompose(target)[2];
+  // 받아쓰기: 지금 낱말(word)과 몇 번째 글자(wi)
+  let word = null, wi = 0;
+  const okS = s => { const [a, b, z] = decompose(s); return cons.includes(a) && vows.includes(b) && (!z || (jongMode && (TOK.includes(z) || (gyOK && !!GYR[z])))); };
+  function paintWord() {
+    wh.innerHTML = `<button class="pe">🔊</button>${word.syl.map((s, i) => `<span class="${i < wi ? 'dn' : i === wi ? 'cur' : ''}">${i < wi ? s : '?'}</span>`).join('')}`;
+    $('.pe', wh).onclick = () => say(word.w);
+  }
   function paint() {
     cs.textContent = c || ''; cs.classList.toggle('full', !!c);
     vs.textContent = v || ''; vs.classList.toggle('full', !!v);
@@ -1717,7 +1792,8 @@ function blocks(mode = 'free') {
     if (busy) return;
     if (isCons(j)) {
       // 받침 칸: 받침을 배웠고, 앞 두 칸이 찼고, 받침이 될 수 있는 자음일 때
-      if (ts && c && v && TOK.includes(j) && (mode === 'free' || needT())) t = j; else c = j;
+      if (ts && c && v && t && GY[t + j] && gyOK && (mode === 'free' || needT())) t = GY[t + j];   // 겹받침: ㄹ 다음에 ㄱ → ㄺ
+      else if (ts && c && v && TOK.includes(j) && (mode === 'free' || needT())) t = j; else c = j;
     } else v = j;
     paint();
     if (!(c && v)) { bounce(isCons(j) ? cs : vs); say(phon(j)); return; }
@@ -1725,16 +1801,22 @@ function blocks(mode = 'free') {
     if (mode === 'free') { say(...blendParts(s)).then(() => { if (c && v && compose(c, v, t || '') === s) showBonus(s); }); return; }
     const [tc, tv, tt] = decompose(target);
     if (tt && !t && c === tc && v === tv) { bounce(ts); say(...blendParts(s), 300, '받침은?'); return; }   // 받침만 남음
+    if (GYR[tt] && t === GYR[tt][0] && c === tc && v === tv) { bounce(ts); say(s, 300, '받침이 하나 더!'); return; }   // 겹받침 반쪽
     busy = true;
     if (s === target) {
       say(...blendParts(s));
+      if (dict) {   // 한 글자 맞힘: 칸을 채우고 다음 글자로 (낱말을 다 만들면 아래로)
+        wi++; paintWord();
+        if (wi < word.syl.length) { setTimeout(() => { if (!m.isConnected) return; target = word.syl[wi]; c = v = t = null; busy = false; paint(); }, 1300); return; }
+      }
       setTimeout(() => {
-        SFX.tada(); confetti(24); showBonus(s);
-        if (!tries) { addStar(res); report('build'); } else oops();
+        SFX.tada(); confetti(24);
+        if (dict) { bonus.innerHTML = `${word.e} <small>${word.w}</small>`; bounce(bonus, 'pop'); say(word.w); lastWord = word.w; } else showBonus(s);
+        if (!tries) { addStar(res); report(dict ? 'dict' : 'build'); } else oops();
         later(m, newTarget, 1900);
       }, 1500);
     } else {
-      say(s, 500, target);
+      say(s, 500, dict ? word.w : target);
       setTimeout(() => {
         if (!m.isConnected) return;
         SFX.no();
@@ -1742,18 +1824,26 @@ function blocks(mode = 'free') {
         if (v !== tv) { bounce(vs, 'shake'); v = null; }
         if (t && t !== tt) { bounce(ts, 'shake'); t = null; }
         busy = false; paint();
-        tries++; thinkLock(m, [target]);
-        if (tries >= 2) [...$$('button', cp), ...$$('button', vp)].forEach(b => b.classList.toggle('hint', [tc, tv, tt].includes(b.textContent)));
+        tries++; thinkLock(m, [dict ? word.w : target]);
+        if (tries >= 2) [...$$('button', cp), ...$$('button', vp)].forEach(b => b.classList.toggle('hint', [tc, tv, tt, ...(GYR[tt] || '')].includes(b.textContent)));
       }, 1300);
     }
   }
   cs.onclick = () => { if (busy) return; if (c) { c = null; t = null; paint(); } };
   vs.onclick = () => { if (busy) return; if (v) { v = null; paint(); } };
   if (ts) ts.onclick = () => { if (busy) return; if (t) { t = null; paint(); } };
-  res.onclick = () => { if (c && v) { bounce(res); say(...blendParts(compose(c, v, t || ''))); } else if (target) say(target); };
+  res.onclick = () => { if (c && v) { bounce(res); say(...blendParts(compose(c, v, t || ''))); } else if (target) say(dict ? word.w : target); };
   function newTarget() {
     busy = false; c = v = t = null; bonus.innerHTML = ''; tries = 0;
     $$('.pal button', m).forEach(b => b.classList.remove('hint'));
+    if (dict) {
+      // 배운 낱말(최근 것 먼저) 중 글자판으로 만들 수 있는 2~3글자 낱말
+      const all = knownWords().filter(x => x.n >= 2 && x.n <= 3 && x.w !== lastWord && (!word || x.w !== word.w) && [...x.w].every(okS));
+      const recent = all.filter(x => L.words.some(y => y.v.w === x.w && y.i >= L.today - 8));
+      const x = rnd(recent.length && Math.random() < .6 ? recent : all);
+      word = { ...x, syl: [...x.w] }; wi = 0; target = word.syl[0];
+      paintWord(); paint(); say(word.w); return;
+    }
     const easyV = [...'ㅏㅓㅗㅜㅡㅣ'];
     let s; do {
       s = dm ? dmSyl()
@@ -1764,6 +1854,37 @@ function blocks(mode = 'free') {
     target = s; paint(); say(target);
   }
   if (mode === 'quiz') { tg.classList.remove('hidden'); tg.onclick = () => say(target); newTarget(); }
+  if (dict) newTarget();
+}
+
+// 읽고 찾기 칸: 다빈이가 문장을 배운 뒤에는 '낱말 · 문장' 고르기
+function readTabs(cur) {
+  if (kid !== 'davin' || DM || !learned().sents.length) return '';
+  return `<div class="tabs rtabs">${[['word', '📖 낱말'], ['sent', '📝 문장']].map(([k, t]) => `<button class="tab press ${k === cur ? 'on' : ''}" data-k="${k}">${t}</button>`).join('')}</div>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest('.rtabs .tab'); if (b) go(readQuiz, b.dataset.k); });
+function readSent() {
+  topbar('📝 문장 읽기', () => go(menu));
+  const L = learned();
+  if (!L.sents.length) return readQuiz('word');
+  const q = sentQ(L);
+  const m = mainEl(`<div class="rq">${readTabs('sent')}<div class="qz"></div><button class="nextbtn hidden">다음 ▶</button></div>`), box = $('.qz', m);
+  const { ch, bs, litAll } = quizView(box, q);
+  let over = false, wrong = false;
+  bs.forEach(b => b.onclick = () => {
+    if (over) return;
+    const o = q.opts[+b.dataset.i];
+    if (o.val === q.ans) {
+      over = true; markRight(bs, b); litAll();
+      SFX.tada(); confetti(); say(q.ans);
+      const sd = linkSound(q.ans); if (sd !== q.ans) { const hn = $('.hint', box); hn.className = 'sound'; hn.textContent = `🔗 읽을 때는 [${sd}]`; }
+      if (!wrong) { addStar(b); report('sent'); } else oops();
+      showNext(m, () => go(readQuiz, 'sent'));
+    } else {
+      SFX.no(); bounce(b, 'shake'); b.classList.add('no'); say(...o.say);
+      wrong = true; thinkLock(ch, null);
+    }
+  });
 }
 
 /* ───────── 🧩 낱말 퍼즐: 그림 보고 글자 조각 맞추기 ───────── */
@@ -1821,13 +1942,15 @@ function puzzle() {
 }
 
 /* ───────── 📖 읽고 찾기: 글자를 읽고 맞는 그림 고르기 ───────── */
-function readQuiz() {
+function readQuiz(mode = 'word') {
+  if (isDM('sent')) mode = 'sent';
+  if (mode === 'sent') return readSent();
   topbar('📖 읽고 찾기', () => go(menu));
   const k = K(), x = isDM('read') ? dmWord(1, 3) : rnd(levelPool(k.read, true)); lastWord = x.w;
   const n = Object.keys(k.read).length < 6 ? 3 : 4;
   const opts = shuffle([x, ...shuffle(knownWords().filter(y => y.w !== x.w && y.e !== x.e)).slice(0, n - 1)]);
   const m = mainEl(`<div class="rq">
-    <div class="rword">${[...x.w].map(s => `<button>${s}</button>`).join('')}</div>
+    ${readTabs('word')}<div class="rword">${[...x.w].map(s => `<button>${s}</button>`).join('')}</div>
     <div class="hint">글자를 누르면 소리가 나요 · 다 읽었으면 그림을 골라요</div>
     <div class="choices">${opts.map((o, i) => `<button class="ch press" data-i="${i}">${o.e}</button>`).join('')}</div>
     <button class="nextbtn hidden">다음 ▶</button></div>`);
@@ -2484,14 +2607,14 @@ function settings() {
       <li>따라 쓰기: 초록 점에서 시작해 화살표 방향으로. 👀 은 쓰는 순서 보여 주기, 두 번 틀리면 저절로 보여 줘요. 아린이는 넉넉하게, 다빈이는 방향까지 봐요.</li>
       <li>📅 <b>오늘의 한글</b>: 매일 새로 배우기 + 🔁 지금까지 배운 것 섞어 복습. 다 하면 🏅 도장과 별 3개, 다음 날 새 과로 넘어가요.
         <br>아린 (36과): 글자 하나씩(ㄱ→ㄴ→ㅏ…) 배우다가 사이사이 '가 나'처럼 배운 글자를 합쳐 보는 날. 복습은 소리 듣고 글자 고르기, 그림 보고 첫 글자 고르기.
-        <br>다빈 (32과): ㄱ~ㅎ 자음 줄(가거고구기) 14과 → 받침 ㄴ ㅇ ㅁ ㄹ → ㅐ ㅔ → 받침 ㄱ ㅂ ㅅ → ㅟ ㅢ → ㅘ ㅝ ㅚ → ㄲ → ㄸ ㅃ → ㅆ ㅉ → 남은 받침(ㄷ ㅈ ㅊ ㅌ = [ㄷ], ㄲ ㅋ = [ㄱ], ㅍ = [ㅂ]) → 🔗 소리가 넘어가요(음악 → [으막], 먹어요 → [머거요]). 복습은 소리 듣고 글자, 읽고 그림, 그림 보고 맞는 글씨 고르기(헷갈리는 글자로). 틀린 문제는 조금 뒤에 다시 나와요.
+        <br>다빈 (36과): ㄱ~ㅎ 자음 줄(가거고구기) 14과 → 받침 ㄴ ㅇ ㅁ ㄹ → ㅐ ㅔ → 받침 ㄱ ㅂ ㅅ → ㅟ ㅢ → ㅘ ㅝ ㅚ → ㄲ → ㄸ ㅃ → ㅆ ㅉ → 남은 받침(ㄷ ㅈ ㅊ ㅌ ㅆ = [ㄷ], ㄲ ㅋ = [ㄱ], ㅍ = [ㅂ]) → 🔗 소리가 넘어가요(음악 → [으막], 먹어요 → [머거요]) → 📝 문장 읽기 → 겹받침(닭 [닥], 앉아요 [안자요]) → 📝 긴 문장. 문장 과와 겹받침 과에는 ✍️ 받아쓰기(낱말을 듣고 글자판으로 한 글자씩)가 있어요. 복습은 소리 듣고 글자, 읽고 그림, 그림 보고 맞는 글씨 고르기(헷갈리는 글자로), 문장 읽고 그림 고르기. 틀린 문제는 조금 뒤에 다시 나와요.
         <br>끝까지 다 배우면 매일 복습하는 날이 돼요.</li>
       <li>🐾 <b>친구 이름</b>: 다빈은 포켓몬, 아린은 티니핑 이름으로 글자 조각 맞추기(아린은 빈칸에 글자 모양이 흐리게 보여요), 다빈은 이름 읽고 친구 찾기도. 맞히면 📒 도감에 모여요. 다빈이 이름은 배운 만큼 쉬운 것부터(받침 없는 이름 → 쌍자음·겹모음 → 받침).</li>
       <li>🃏 <b>짝 맞추기</b>: 아린은 글자 ↔ 그림, 다빈은 낱말 ↔ 그림. 배운 것에서 나와요.</li>
       <li>📚 <b>그림책</b>: ⭐ 받침 없는 문장 4권, ⭐⭐ 받침 있는 문장 6권. 아린이는 페이지마다 읽어 줘요.</li>
       <li>🔥 <b>연속 출석</b>: 오늘의 한글을 7일 연속 끝내면 🏆 트로피 + ⭐ 5 + (방이 연결돼 있으면) 🪙 5개 더. 🏆 4개마다 방에 특별 알 (다빈 🌟 황금 알 = 전설의 포켓몬, 아린 👑 황금 하트 = 특별한 티니핑) — 주간 미션 황금 스티커 4개와 같은 속도.</li>
       <li>🎯 <b>오늘의 도전</b>: 하루 미션 마지막에 다빈 5문제(4개 맞히면 통과, 80%), 아린 4문제(3개). 처음 누른 답으로 채점하고 하루 한 번만 — 통과하면 그날 코인 2개, 못 넘어도 1개는 그대로.</li>
-      <li>🎓 <b>승급 시험</b>: 단원(다빈 6단원, 아린 4단원) 마지막 과를 끝낸 다음 날. 10문제 중 다빈 8개, 아린 7개 맞히면 🎖️ 메달 + 코인 3개 + 다음 단원. 못 넘으면 다음 날 🩹 헷갈린 글자 복습, 그다음 날 다시 시험. 틀린 글자는 기록돼서 복습에 더 자주 나와요.</li>
+      <li>🎓 <b>승급 시험</b>: 단원(다빈 7단원, 아린 4단원) 마지막 과를 끝낸 다음 날. 10문제 중 다빈 8개, 아린 7개 맞히면 🎖️ 메달 + 코인 3개 + 다음 단원. 못 넘으면 다음 날 🩹 헷갈린 글자 복습, 그다음 날 다시 시험. 틀린 글자는 기록돼서 복습에 더 자주 나와요.</li>
       <li>🤔 <b>막 누르기 막기</b>: 틀리면 잠깐 생각 시간(눌러지지 않음)이 있고 문제를 다시 들려줘요. ⭐ 과 오늘의 미션 칸은 <b>한 번에 맞혔을 때만</b> 올라가요 (틀린 복습 문제는 나중에 다시 나와요). 글자 만들기는 두 번 틀리면 맞는 글자판이 반짝여요.</li>
       <li>별 10개마다 동물 스티커가 생겨요.</li>
     </ul>
