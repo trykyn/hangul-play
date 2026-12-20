@@ -2083,19 +2083,32 @@ function startFirebase() {
   })();
   return FB.loading;
 }
-function flushCoins() {
-  if (!FB.user || !S.house || !S.coinQ.length) return;
-  const F = FB.F, ref = F.doc(FB.db, 'households', S.house);
-  for (const c of S.coinQ.splice(0)) {
-    const id = c.id || 'hangul-' + c.d, at = c.at || Date.now(), P = (...p) => new F.FieldPath('kids', c.k, ROOM_FIELD, ...p);
-    // 특별 알: 방의 주간 미션 황금 알과 같은 모양 {egg:'gold'} (포켓몬 = 황금 알, 티니핑 = 황금 하트) / 코인: 칸 + 코인 기록
-    const write = c.egg ? [P('mons', id), { egg: 'gold', f: 0, at }] : [P('items', id), 'coin', P('clog', 'h' + id), [at, 1, coinWhy(id)]];
-    F.updateDoc(ref, ...write)
-      .then(() => c.egg && eggToRoom(ref, c))
-      .catch(e => { console.warn('coin', e); S.coinQ.push(c); save(); });
-  }
-  save();
+// 서버가 받았다고 할 때까지 줄에 남겨 둠 (2026-12-13: 아이패드가 보내는 중에 앱을 닫으면 코인이 사라졌음 — 12-11 코인 2개).
+// 다시 보낼 때는 방 기록(clog)·알을 먼저 보고 이미 들어간 것은 건너뜀 (가게에서 쓴 코인이 또 생기지 않게)
+let flushing = false;
+async function flushCoins() {
+  if (flushing || !FB.user || !S.house || !S.coinQ.length) return;
+  flushing = true;
+  const seen = new Set(S.coinQ);
+  try {
+    const F = FB.F, ref = F.doc(FB.db, 'households', S.house);
+    let kids;
+    try { kids = ((await F.getDocFromServer(ref)).data() || {}).kids || {}; } catch (e) { console.warn('coin check', e); return; } // 인터넷이 안 되면 다음에
+    for (const c of S.coinQ.slice()) {
+      const id = c.id || 'hangul-' + c.d, at = c.at || Date.now(), P = (...p) => new F.FieldPath('kids', c.k, ROOM_FIELD, ...p);
+      const r = (kids[c.k] || {})[ROOM_FIELD] || {};
+      const there = c.egg ? !!(r.mons || {})[id] : !!(r.clog || {})['h' + id] || (r.items || {})[id] === 'coin';
+      if (!there) {
+        // 특별 알: 방의 주간 미션 황금 알과 같은 모양 {egg:'gold'} (포켓몬 = 황금 알, 티니핑 = 황금 하트) / 코인: 칸 + 코인 기록
+        const write = c.egg ? [P('mons', id), { egg: 'gold', f: 0, at }] : [P('items', id), 'coin', P('clog', 'h' + id), [at, 1, coinWhy(id)]];
+        try { await F.updateDoc(ref, ...write); if (c.egg) await eggToRoom(ref, c); } catch (e) { console.warn('coin', e); continue; }
+      }
+      S.coinQ = S.coinQ.filter(x => x !== c); save();
+    }
+  } finally { flushing = false; if (S.coinQ.some(c => !seen.has(c))) setTimeout(flushCoins, 500); } // 보내는 동안 새로 들어온 것
 }
+addEventListener('online', () => flushCoins());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) flushCoins(); });
 // 코인 기록에 보일 이유: 오늘의 한글 · 도전 · 7일 연속 · 승급 시험 (our-family/poke-room.js 의 hangulWhy 와 같은 뜻)
 function coinWhy(id) { const u = /^hangul-unit(\w+)-\d+$/.exec(id); return u ? `hangul:unit:${u[1]}` : /-chal$/.test(id) ? 'hangul:chal' : id.startsWith('hangul-streak-') ? 'hangul:streak' : 'hangul:day'; }
 // 방에 나온 친구가 6마리보다 적으면 새 알도 방에 꺼내 두기 (아니면 친구 목록에서 기다림)
