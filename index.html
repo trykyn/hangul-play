@@ -143,6 +143,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .bonus{height:min(10vmin,80px);font-size:min(9vmin,70px);display:flex;align-items:center;gap:10px;flex:none}
 .bonus small{font-size:min(5vmin,40px)}
 .tgt{background:var(--kid);box-shadow:0 5px 0 var(--kid2);border-radius:999px;padding:10px 28px;font-size:30px}
+.tgt .cue{font-size:1.3em;vertical-align:-.1em;margin-right:4px}
 .pop{animation:popin .45s cubic-bezier(.3,1.6,.5,1)}
 
 /* puzzle */
@@ -1737,6 +1738,29 @@ function traceWord(x, si = 0) {
    배운 쌍자음·겹모음은 판에 더해지고, 받침을 배운 뒤에는 받침 칸이 생김 */
 const EXTRA_C = ['ㄲ', 'ㄸ', 'ㅃ', 'ㅆ', 'ㅉ'], EXTRA_V = ['ㅐ', 'ㅔ', 'ㅟ', 'ㅢ', 'ㅘ', 'ㅝ', 'ㅚ'];
 const oneWord = s => ONE[s] || JONG1[s] || (knownWords().find(x => x.w === s) || {}).e;
+// 받침 글자는 혼자 들으면 헷갈림 (낮·낫·낯 = 모두 [낟]). 그래서 그림 + 그 글자가 든 짧은 말을 같이 들려줌.
+// 될 수 있으면 받침이 뒤로 넘어가는 말 (꽃이 → [꼬치], 밭에 → [바테]) 이라 받침 소리가 들림. 밭이·끝이·팥이 는 [치] 가 되므로 에·을 로
+const CUE = Object.fromEntries(`간 간식 🍪|난 난 할 수 있어 💪|단 단추 🔘|산 산에 가요 ⛰️|손 손을 씻어요 ✋|문 문을 열어요 🚪|눈 눈이 와요 ⛄|돈 돈을 모아요 💰
+  |강 강아지 🐶|공 공을 차요 ⚽|방 가방 🎒|상 상자 📦|종 종이 📄|콩 콩을 먹어요 🫘|용 용이 날아요 🐉|숭 원숭이 🐒
+  |감 감자 🥔|남 남자 👨|밤 밤하늘 🌃|솜 솜사탕 🍭|곰 곰이 자요 🐻|봄 봄이 왔어요 🌸|숨 숨바꼭질 🙈|김 김밥 🍙
+  |달 달이 떴어요 🌙|말 말이 달려요 🐴|발 발을 씻어요 🦶|별 별이 반짝반짝 ⭐|물 물을 마셔요 💧|불 불이 뜨거워요 🔥|풀 풀이 자라요 🌿|길 길을 걸어요 🛣️
+  |각 생각이 나요 💭|국 국을 먹어요 🍲|박 수박이 달아요 🍉|복 복숭아 🍑|약 약을 먹어요 💊|책 책을 읽어요 📚|북 북을 쳐요 🥁|목 목도리 🧣
+  |밥 밥을 먹어요 🍚|집 집에 가요 🏠|입 입을 벌려요 👄|컵 컵에 물을 부어요 🥤|납 납작해요 🫓|겁 겁이 나요 😨|톱 톱으로 잘라요 🪚|갑 지갑 👛
+  |옷 옷을 입어요 👕|붓 붓으로 그려요 🖌️|빗 빗으로 빗어요 🪮|맛 맛있어요 😋|낫 낫으로 풀을 베요 🌾|갓 갓을 써요 🎩|솟 물이 솟아요 ⛲|젓 젓가락 🥢
+  |낮 낮에 놀아요 🌞|빛 빛이 나요 💡|꽃 꽃이 예뻐요 🌼|밭 밭에 가요 🥕|솥 솥에 밥을 해요 🍲|끝 맨 끝에 서요 🏁|윷 윷을 던져요 🎲|팥 팥을 넣어요 🍧
+  |밖 밖에 나가요 🚪|볶 볶음밥 🍛|닦 이를 닦아요 🪥|있 여기 있어요 🙋|갔 학교에 갔어요 🏫|앞 앞으로 가요 ⬆️|옆 옆에 앉아요 👫|잎 잎이 떨어져요 🍃|숲 숲에 가요 🌳
+  |닭 닭이 울어요 🐔|흙 흙을 만져요 🟫|읽 책을 읽어요 📖|밝 해가 밝아요 ☀️|맑 하늘이 맑아요 🌤️|넓 바다가 넓어요 🌊|짧 머리가 짧아요 ✂️|굵 나무가 굵어요 🌳
+  |앉 의자에 앉아요 🪑|많 사탕이 많아요 🍬|않 울지 않아요 🙂|싫 싫어요 🙅|끓 물이 끓어요 ♨️|없 없어요 🤷|값 값이 얼마예요 🏷️`
+  .split('|').map(x => { const p = x.trim().split(' '); return [p[0], { say: p.slice(1, -1).join(' '), e: p.at(-1) }]; }));
+// 받침 글자의 힌트 (표에 없으면 그 글자가 든 배운 낱말). 받침 없는 글자는 null
+function cueOf(s) {
+  if (!s || !decompose(s)[2]) return null;
+  if (CUE[s]) return CUE[s];
+  const x = [...LESSONS().flatMap(l => l.words), ...knownWords()].find(x => x.n >= 2 && x.w.includes(s));
+  return x ? { say: x.w, e: x.e } : null;
+}
+// 들려줄 말: '꽃 … 꽃이 예뻐요 … 꽃'
+const cueSay = s => { const q = cueOf(s); return q ? [s, 350, q.say, 350, s] : [s]; };
 function blocks(mode = 'free') {
   const dm = isDM('build'); if (dm) mode = 'quiz';
   const dd = isDM('dict'); if (dd) mode = 'dict';
@@ -1824,7 +1848,7 @@ function blocks(mode = 'free') {
         if (v !== tv) { bounce(vs, 'shake'); v = null; }
         if (t && t !== tt) { bounce(ts, 'shake'); t = null; }
         busy = false; paint();
-        tries++; thinkLock(m, [dict ? word.w : target]);
+        tries++; thinkLock(m, dict ? [word.w] : cueSay(target));
         if (tries >= 2) [...$$('button', cp), ...$$('button', vp)].forEach(b => b.classList.toggle('hint', [tc, tv, tt, ...(GYR[tt] || '')].includes(b.textContent)));
       }, 1300);
     }
@@ -1832,7 +1856,7 @@ function blocks(mode = 'free') {
   cs.onclick = () => { if (busy) return; if (c) { c = null; t = null; paint(); } };
   vs.onclick = () => { if (busy) return; if (v) { v = null; paint(); } };
   if (ts) ts.onclick = () => { if (busy) return; if (t) { t = null; paint(); } };
-  res.onclick = () => { if (c && v) { bounce(res); say(...blendParts(compose(c, v, t || ''))); } else if (target) say(dict ? word.w : target); };
+  res.onclick = () => { if (c && v) { bounce(res); say(...blendParts(compose(c, v, t || ''))); } else if (target) say(...(dict ? [word.w] : cueSay(target))); };
   function newTarget() {
     busy = false; c = v = t = null; bonus.innerHTML = ''; tries = 0;
     $$('.pal button', m).forEach(b => b.classList.remove('hint'));
@@ -1851,9 +1875,11 @@ function blocks(mode = 'free') {
           : kid === 'arin' ? compose(rnd(cons), rnd(vows))
             : compose(rnd(CJ), rnd(Object.keys(K().solved).length > 10 ? VJ : easyV));
     } while (s === target);
-    target = s; paint(); say(target);
+    target = s; paint(); say(...cueSay(target));
+    const q = cueOf(target);   // 받침 글자면 그림 힌트도
+    tg.innerHTML = q ? `<span class="cue">${q.e}</span> 🔊 다시 듣기` : '🔊 다시 듣기';
   }
-  if (mode === 'quiz') { tg.classList.remove('hidden'); tg.onclick = () => say(target); newTarget(); }
+  if (mode === 'quiz') { tg.classList.remove('hidden'); tg.onclick = () => say(...cueSay(target)); newTarget(); }
   if (dict) newTarget();
 }
 
